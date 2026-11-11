@@ -8,9 +8,13 @@ on:
   workflow_dispatch:
     inputs:
       min_discount:
-        description: 'Minimum Discount % threshold'
+        description: 'Minimum Discount % threshold (general)'
         required: false
         default: '70'
+      inflated_min_discount:
+        description: 'Minimum Discount % for inflated MRP brands'
+        required: false
+        default: '85'
       dry_run:
         description: 'Dry run (test scrape without posting to Telegram)'
         required: false
@@ -56,6 +60,7 @@ jobs:
           AMAZON_COOKIE: ${{ secrets.AMAZON_COOKIE }}
           AMAZON_BRAND_ID: ${{ secrets.AMAZON_BRAND_ID }}
           MIN_DISCOUNT: ${{ github.event.client_payload.min_discount || inputs.min_discount || secrets.MIN_DISCOUNT || '70' }}
+          INFLATED_BRAND_MIN_DISCOUNT: ${{ github.event.client_payload.inflated_min_discount || inputs.inflated_min_discount || secrets.INFLATED_BRAND_MIN_DISCOUNT || '85' }}
           DRY_RUN: ${{ inputs.dry_run || 'false' }}
           CACHE_FILE: data/posted_deals.json
         run: |

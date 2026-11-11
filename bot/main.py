@@ -60,6 +60,7 @@ def main():
     parser.add_argument("--dry-run", action="store_true", default=config.DRY_RUN, help="Print deals without posting to Telegram")
     parser.add_argument("--brand-id", default=config.AMAZON_BRAND_ID, help="Target Amazon Now brandId (optional for /s global search)")
     parser.add_argument("--min-discount", type=int, default=config.MIN_DISCOUNT, help="Minimum discount percentage threshold")
+    parser.add_argument("--inflated-min-discount", type=int, default=config.INFLATED_BRAND_MIN_DISCOUNT, help="Minimum discount percentage threshold for inflated-MRP brands")
     parser.add_argument("--cache", default=config.CACHE_FILE, help="Path to cache JSON file")
     args = parser.parse_args()
 
@@ -71,7 +72,8 @@ def main():
     print("⚡ Amazon Now (Tez) Deals Finder - Global Scheduled Run")
     print(f"⏰ Current IST Time : {ist_now.strftime('%Y-%m-%d %H:%M:%S')} IST")
     print(f"🏪 Brand ID (Store) : {args.brand_id or '[Auto-resolved via Cookie]'}")
-    print(f"🔥 Min Discount     : {args.min_discount}%")
+    print(f"🔥 Min Discount     : {args.min_discount}% (General)")
+    print(f"🏷️ Inflated Brands  : {args.inflated_min_discount}% Min Discount ({len(config.INFLATED_BRANDS)} tracked brands)")
     print(f"🛡️ Dry Run          : {'YES (Alerts disabled)' if args.dry_run else 'NO (Live Telegram posting)'}")
 
     # Inspect Cookie configuration
@@ -101,6 +103,7 @@ def main():
     deals_to_alert = []
     suppressed_count = 0
     pooja_filtered_count = 0
+    inflated_brand_filtered_count = 0
 
     for deal in all_deals:
         asin = deal.get("asin")
@@ -114,7 +117,12 @@ def main():
                 pooja_filtered_count += 1
                 continue
 
+        # Exclude items from inflated MRP brands if discount is below inflated-brand threshold
         D = deal.get("discount", 0)
+        if deal.get("is_inflated_brand") and D < args.inflated_min_discount:
+            inflated_brand_filtered_count += 1
+            continue
+
         cached = cache.get(asin)
 
         # Case 1: New ASIN (not in cache) OR Discount Changed (D != cached discount)
@@ -160,6 +168,8 @@ def main():
 
     if pooja_filtered_count > 0:
         print(f"[*] Filtered out {pooja_filtered_count} Trinket/Rakhi/Pooja items with price > ₹{config.TRINKET_MAX_PRICE} (EXCLUDE_POOJA=True)")
+    if inflated_brand_filtered_count > 0:
+        print(f"[*] Filtered out {inflated_brand_filtered_count} items from inflated-MRP brands with discount < {args.inflated_min_discount}%")
     print(f"[*] Deals to alert: {len(deals_to_alert)} | Suppressed: {suppressed_count}")
 
     # Initialize Telegram notifier
@@ -220,7 +230,7 @@ def main():
 
     duration = time.time() - start_time
     print("=" * 65)
-    print(f"✨ Run completed in {duration:.1f}s | Scraped: {len(all_deals)} | Alerted: {posted_count} | Suppressed: {suppressed_count}")
+    print(f"✨ Run completed in {duration:.1f}s | Scraped: {len(all_deals)} | Alerted: {posted_count} | Suppressed: {suppressed_count} | Inflated Discarded: {inflated_brand_filtered_count}")
     print("=" * 65)
 
 if __name__ == "__main__":

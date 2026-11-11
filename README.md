@@ -114,6 +114,7 @@ An automated background scanner built to monitor top deals across high-yield Ama
    AMAZON_COOKIE=your_amazon_session_cookie_here
    AMAZON_BRAND_ID=your_brand_id_here
    MIN_DISCOUNT=70
+   INFLATED_BRAND_MIN_DISCOUNT=85
    MAX_WORKERS=5
    ```
 
@@ -126,10 +127,11 @@ An automated background scanner built to monitor top deals across high-yield Ama
      ```bash
      python -m bot.main
      ```
-   - **Custom Discount Threshold**:
+   - **Custom Discount Thresholds**:
      ```bash
-     python -m bot.main --min-discount 60
+     python -m bot.main --min-discount 70 --inflated-min-discount 85
      ```
+   - **Inflated MRP Brand Threshold**: Automatically filters out brands that artificially inflate MRPs (e.g., Portronics, Hira, Boldfit, Ambrane, Kuber Industries, Lavie, Desidiya, boAt, Sehaz, BELLAVITA, pTron, etc.) unless they meet the stricter `INFLATED_BRAND_MIN_DISCOUNT` (default: 85%).
 
 ---
 

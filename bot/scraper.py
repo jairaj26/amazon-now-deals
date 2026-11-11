@@ -51,7 +51,13 @@ MULTI_BRANDS = sorted([
     'all out', 'muscleblaze', 'muscle blaze', 'optimum nutrition', 'fast&up',
     'comfort after wash', 'clinic plus', 'country delight', 'milky mist', 'uncle chipps',
     'red bull', 'mountain dew', 'amazon basics', 'amazon brand', 'american tourister',
-    'mother sparsh'
+    'mother sparsh', 'kuber industries', 'shining diva fashion', 'shining diva',
+    'youbella jewellery', 'bella vita', 'sehaz moods', 'yellow chimes', 'anni designer',
+    'boult audio', 'lavie sport', 'fur jaden', 'fitness mantra', 'legal bribe',
+    'zaveri pearls', 'oye happy', 'ant esports', 'the clownfish', 'dennis lingo',
+    'fire-boltt', 'fire boltt', 'wings lifestyle', 'nu republic', 'red tape',
+    'bacca bucci', 'atasi international', 'house of quirk', 'cutting edge',
+    'story@home', 'story at home', 'urban space', 'party boomers'
 ], key=len, reverse=True)
 
 # Pre-compiled module-level regular expressions for category inference
@@ -216,6 +222,21 @@ def is_pooja_item(title, category=""):
     """Backward-compatible alias for is_trinket_item."""
     return is_trinket_item(title, category)
 
+def is_inflated_brand_item(title, brand=""):
+    """
+    Checks whether a product belongs to a brand known for inflated MRPs.
+    Matches against config.INFLATED_BRANDS_REGEX across both brand and title.
+    Returns (True, matched_brand_name) or (False, None).
+    """
+    matcher = getattr(config, "INFLATED_BRANDS_REGEX", None)
+    if not matcher:
+        return False, None
+    text_to_check = f"{brand or ''} {title or ''}"
+    match = matcher.search(text_to_check)
+    if match:
+        return True, match.group(0)
+    return False, None
+
 class AmazonNowScraper:
     def __init__(self, brand_id=None, cookie_str=None):
         self.brand_id = (brand_id or config.AMAZON_BRAND_ID).strip()
@@ -299,6 +320,7 @@ class AmazonNowScraper:
         category = infer_category(title, wdg_attr)
 
         brand = clean_brand_name(extract_brand(title))
+        is_inflated, matched_inflated = is_inflated_brand_item(title, brand)
 
         return {
             "asin": asin,
@@ -311,7 +333,9 @@ class AmazonNowScraper:
             "brand": brand,
             "category": category,
             "is_pooja": is_pooja_item(title, category),
-            "is_trinket": is_trinket_item(title, category)
+            "is_trinket": is_trinket_item(title, category),
+            "is_inflated_brand": is_inflated,
+            "matched_inflated_brand": matched_inflated
         }
 
     def fetch_global_deals(self, min_discount=None):
@@ -528,6 +552,7 @@ class AmazonNowScraper:
 
                         title = p.get("title", "")
                         brand = clean_brand_name(p.get("brand") or p.get("brandName") or extract_brand(title))
+                        is_inflated, matched_inflated = is_inflated_brand_item(title, brand)
 
                         items.append({
                             "asin": asin,
@@ -540,7 +565,9 @@ class AmazonNowScraper:
                             "brand": brand,
                             "category": category_name,
                             "is_pooja": is_pooja_item(title, category_name),
-                            "is_trinket": is_trinket_item(title, category_name)
+                            "is_trinket": is_trinket_item(title, category_name),
+                            "is_inflated_brand": is_inflated,
+                            "matched_inflated_brand": matched_inflated
                         })
                         seen_asins.add(asin)
 

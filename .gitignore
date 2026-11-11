@@ -20,5 +20,6 @@ Thumbs.db
 # Environment variables & local bot cache
 .env
 data/
+scratch/
 __pycache__/
 *.py[cod]

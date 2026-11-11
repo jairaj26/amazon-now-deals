@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+import re
 
 # Helper: Load .env file automatically without external dependencies
 def _load_dotenv():
@@ -39,6 +40,7 @@ AMAZON_BRAND_ID = os.getenv("AMAZON_BRAND_ID", "").strip()
 
 # Deal Filters & Runtime Settings
 MIN_DISCOUNT = int(os.getenv("MIN_DISCOUNT", "70"))
+INFLATED_BRAND_MIN_DISCOUNT = int(os.getenv("INFLATED_BRAND_MIN_DISCOUNT", "85"))
 MAX_WORKERS = int(os.getenv("MAX_WORKERS", "5"))
 INTER_PAGE_DELAY = float(os.getenv("INTER_PAGE_DELAY", "0.8"))
 CACHE_FILE = os.getenv("CACHE_FILE", os.path.join("data", "posted_deals.json"))
@@ -46,6 +48,163 @@ DRY_RUN = os.getenv("DRY_RUN", "false").lower() in ("true", "1", "yes")
 EXCLUDE_POOJA = os.getenv("EXCLUDE_POOJA", "true").lower() in ("true", "1", "yes")
 TRINKET_MAX_PRICE = float(os.getenv("TRINKET_MAX_PRICE", "15.0"))
 MAX_ITEMS_PER_MESSAGE = int(os.getenv("MAX_ITEMS_PER_MESSAGE", "10"))
+
+# Brands known for inflated MRPs and artificial high discounts
+# Items from these brands must meet INFLATED_BRAND_MIN_DISCOUNT (default 85%) to be alerted.
+DEFAULT_INFLATED_BRANDS = [
+    # Explicitly targeted inflated MRP brands:
+    "Portronics",
+    "Hira",
+    "Boldfit",
+    "Ambrane",
+    "Kuber Industries",
+    "Kuber",
+    "Lavie",
+    "Lavie Sport",
+    "Desidiya",
+    "boAt",
+    "Sehaz",
+    "Sehaz Moods",
+    "BELLAVITA",
+    "Bella Vita",
+    "pTron",
+
+    # Audio, Wearables & Tech Accessories:
+    "Noise",
+    "Boult Audio",
+    "Boult",
+    "Mivi",
+    "Zebronics",
+    "Fire-Boltt",
+    "Fire Boltt",
+    "Hammer",
+    "Crossbeats",
+    "Wings Lifestyle",
+    "Wings",
+    "Gizmore",
+    "Pebble",
+    "TAGG",
+    "Cultsport",
+    "Ant Esports",
+    "Amkette",
+    "Nu Republic",
+    "Quantum",
+    "Ubon",
+    "VingaJoy",
+    "Oraimo",
+
+    # Bags, Luggage, Travel & Wallets:
+    "Fur Jaden",
+    "ZOUK",
+    "Safari",
+    "ADISA",
+    "Destinio",
+    "Wooum",
+    "LEGAL BRIBE",
+    "F Gear",
+    "The Clownfish",
+    "Clownfish",
+    "Kamiliant",
+    "Lino Perros",
+    "Baggit",
+    "Caprese",
+    "Exotic",
+
+    # Fashion, Footwear & Ethnic Apparel:
+    "Lymio",
+    "KLOSIA",
+    "ANNI Designer",
+    "ANNI",
+    "GRECIILOOKS",
+    "Yashika",
+    "Dervin",
+    "Janasya",
+    "Vaamsi",
+    "Siril",
+    "GoSriKi",
+    "Gosriki",
+    "Rajnandini",
+    "Dennis Lingo",
+    "Highlander",
+    "Locomotive",
+    "Ketch",
+    "Nermosa",
+    "Red Tape",
+    "RedTape",
+    "Bacca Bucci",
+
+    # Artificial Jewellery & Fashion Accessories:
+    "Shining Diva Fashion",
+    "Shining Diva",
+    "YouBella Jewellery",
+    "YouBella",
+    "ZENEME",
+    "Yellow Chimes",
+    "Sukkhi",
+    "Zaveri Pearls",
+    "Zaveri",
+    "Atasi International",
+    "Voylla",
+    "Karatcart",
+    "I Jewels",
+    "Total Fashion",
+
+    # Home, Kitchen, Storage & Organizers:
+    "Stealodeal",
+    "Billebon",
+    "Sturlite",
+    "Lifelong",
+    "PrettyKrafts",
+    "House of Quirk",
+    "Cutting EDGE",
+    "Story@Home",
+    "Story at Home",
+    "Cortina",
+    "Swayam",
+    "Urban Space",
+    "HOKIPO",
+    "Hokipo",
+    "FlyNGO",
+    "Flyngo",
+    "PESCA",
+    "Pesca",
+    "Party Boomers",
+
+    # Fitness, Baby & Everyday Goods:
+    "Fitness Mantra",
+    "BABYGO",
+    "Oye Happy",
+    "Strauss",
+    "Creature"
+]
+
+def _load_inflated_brands():
+    """Loads configured inflated MRP brand list, allowing complete override or appending via env."""
+    custom = os.getenv("INFLATED_BRANDS")
+    if custom is not None and custom.strip():
+        brands = [b.strip() for b in custom.split(",") if b.strip()]
+    else:
+        brands = list(DEFAULT_INFLATED_BRANDS)
+
+    extra = os.getenv("EXTRA_INFLATED_BRANDS", "").strip()
+    if extra:
+        for b in extra.split(","):
+            b = b.strip()
+            if b and b.lower() not in [x.lower() for x in brands]:
+                brands.append(b)
+    return brands
+
+INFLATED_BRANDS = _load_inflated_brands()
+
+def _compile_brand_matcher(brands):
+    """Compiles a regex with word boundaries for fast case-insensitive brand detection."""
+    if not brands:
+        return re.compile(r"(?!)")
+    sorted_brands = sorted(brands, key=len, reverse=True)
+    pattern_str = r"\b(" + "|".join(re.escape(b) for b in sorted_brands) + r")\b"
+    return re.compile(pattern_str, re.IGNORECASE)
+
+INFLATED_BRANDS_REGEX = _compile_brand_matcher(INFLATED_BRANDS)
 
 # Specialized Retail Store node for Amazon Now (Tez)
 TEZ_SRS_NODE = "100147972031"

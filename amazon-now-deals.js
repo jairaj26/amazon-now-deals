@@ -712,28 +712,84 @@
     };
   }
 
+  // Resilient multi-layout pagination checker (Desktop + Mobile + Touch responsive layouts)
+  function hasNextSearchPage(doc, targetPage, totalCards) {
+    if (!doc) return false;
+
+    // 1. Check for explicit disabled next indicator (terminal page on desktop & mobile)
+    if (
+      doc.querySelector(
+        '.s-pagination-next.s-pagination-disabled, span.s-pagination-item.s-pagination-disabled, li.a-disabled.a-last, li.a-last.a-disabled, [aria-disabled="true"].s-pagination-next'
+      )
+    ) {
+      return false;
+    }
+
+    // 2. Desktop selectors for next page button or specific target page number
+    if (
+      doc.querySelector(
+        '.s-pagination-next:not(.s-pagination-disabled), a[href*="page=' + targetPage + '"], a[href*="&page=' + targetPage + '&"]'
+      )
+    ) {
+      return true;
+    }
+
+    // 3. Mobile selectors for next page (<ul class="a-pagination"><li class="a-last"><a>...</a></li>)
+    var mobileNext = doc.querySelector(
+      'li.a-last:not(.a-disabled) a, .a-pagination .a-last:not(.a-disabled) a, div[widgetid="pagination-button"] li.a-last:not(.a-disabled) a'
+    );
+    if (mobileNext) {
+      return true;
+    }
+
+    // 4. Mobile ref markers and pagination links (e.g. ref=is_pp_2, ref=sr_pg_2)
+    if (
+      doc.querySelector(
+        'a[href*="ref=is_pp_' + targetPage + '"], a[href*="ref=sr_pg_' + targetPage + '"], a[href*="ref=is_pp_"], a[href*="ref=sr_pg_"]'
+      )
+    ) {
+      return true;
+    }
+
+    // 5. Generic next link with aria-label or class
+    if (doc.querySelector('a[aria-label*="Next" i]:not([aria-disabled="true"]), a.a-last:not(.a-disabled)')) {
+      return true;
+    }
+
+    // 6. Heuristic: if current page returned a full page of results (>= 12 cards) and no terminal indicator
+    if (typeof totalCards === 'number' && totalCards >= 12) {
+      return true;
+    }
+
+    return false;
+  }
+
   // Parse HTML page from Amazon Now Global Search (/s?i=amazontez)
   function parseHtmlSearchPage(htmlText) {
     var doc = new DOMParser().parseFromString(htmlText, 'text/html');
     var cards = doc.querySelectorAll('div[data-asin]:not([data-asin=""])[data-component-type="s-search-result"]');
+    if (!cards || cards.length === 0) {
+      cards = doc.querySelectorAll('div[data-asin]:not([data-asin=""])');
+    }
     var parsed = [];
+    var seenInPage = {};
 
     for (var i = 0; i < cards.length; i++) {
       var card = cards[i];
       var asin = card.getAttribute('data-asin');
-      if (!asin) continue;
+      if (!asin || seenInPage[asin]) continue;
 
       // Skip sponsored cards
       if (card.querySelector('.puis-sponsored-label-text, [data-component-type="sp-sponsored-result"]')) {
         continue;
       }
 
-      var titleEl = card.querySelector('h2 span, h2 a span');
+      var titleEl = card.querySelector('h2 span, h2 a span, h2, [data-cy="title-recipe"]');
       if (!titleEl) continue;
       var title = titleEl.textContent.trim();
       if (!title) continue;
 
-      var offerEl = card.querySelector('[data-csa-c-price-to-pay]');
+      var offerEl = card.querySelector('[data-csa-c-price-to-pay][data-csa-c-strike-through-price]') || card.querySelector('[data-csa-c-price-to-pay]');
       var bp = null;
       var lp = null;
 
@@ -769,6 +825,7 @@
       var wdgAttr = hintEl ? (hintEl.getAttribute('data-wdg') || '') : '';
       var cat = inferCategory(title, wdgAttr);
 
+      seenInPage[asin] = true;
       parsed.push({
         t: title,
         a: asin,
@@ -784,7 +841,7 @@
 
     return {
       items: parsed,
-      totalCards: cards.length
+      totalCards: (cards && cards.length) || parsed.length
     };
   }
 
@@ -1562,13 +1619,14 @@
         updateLoadingProgress(targetTab, 30, 'Page 1 scanned (' + items.length + ' deals found)', 'Scanning deeper pages...');
 
         var doc1 = new DOMParser().parseFromString(p1Html, 'text/html');
-        var next1 = doc1.querySelector('a[href*="page=2"], .s-pagination-next:not(.s-pagination-disabled)');
+        var canPaginate = (p1Parsed.totalCards > 0) && hasNextSearchPage(doc1, 2, p1Parsed.totalCards);
 
-        if (next1 && p1Added > 0) {
+        if (canPaginate) {
           var page = 2;
           var MAX_PAGES = 10;
           var BATCH_SIZE = 2;
           var hasMore = true;
+          var emptyStreak = (p1Added === 0) ? 1 : 0;
 
           while (hasMore && page <= MAX_PAGES) {
             var batch = [];
@@ -1612,10 +1670,20 @@
               }
 
               var d = new DOMParser().parseFromString(h, 'text/html');
-              var nl = d.querySelector('a[href*="page=' + (batch[i] + 1) + '"], .s-pagination-next:not(.s-pagination-disabled)');
-              if (!nl || added === 0) {
+              var nextPageNum = batch[i] + 1;
+              if (!hasNextSearchPage(d, nextPageNum, pp.totalCards)) {
                 shouldStop = true;
                 break;
+              }
+
+              if (added === 0) {
+                emptyStreak++;
+                if (emptyStreak >= 2) {
+                  shouldStop = true;
+                  break;
+                }
+              } else {
+                emptyStreak = 0;
               }
             }
 
@@ -1660,6 +1728,8 @@
       updateLoadingProgress(targetTab, 15, 'Searching for "' + kw + '" (Page 1)...', 'Connecting to Amazon Now...');
       kwBtn.textContent = 'Scanning P1...';
       var p1DealsCount = 0;
+      var p1TotalCards = 0;
+      var p1Doc = null;
       try {
         var p1Html = await fetch(buildKeywordRawSearchUrl(kw, 1), {
           credentials: 'include'
@@ -1673,6 +1743,8 @@
 
         if (p1Html) {
           var p1Parsed = parseHtmlSearchPage(p1Html);
+          p1TotalCards = p1Parsed.totalCards;
+          p1Doc = new DOMParser().parseFromString(p1Html, 'text/html');
           for (var i = 0; i < p1Parsed.items.length; i++) {
             var p1Prod = p1Parsed.items[i];
             if (!seenAsins[p1Prod.a]) {
@@ -1687,10 +1759,16 @@
         }
       } catch (e) {}
 
-      updateLoadingProgress(targetTab, 35, 'Page 1 scanned (' + items.length + ' deals found)', p1DealsCount >= 3 ? 'Scanning deeper pages...' : 'Done scanning.');
+      var canScanDeeper = p1TotalCards > 0 && hasNextSearchPage(p1Doc, 2, p1TotalCards);
+      updateLoadingProgress(
+        targetTab,
+        35,
+        'Page 1 scanned (' + items.length + ' deals found)',
+        canScanDeeper ? 'Scanning deeper pages...' : 'Done scanning.'
+      );
 
-      // 2. Fetch Page 2+ ONLY if Page 1 has at least 3 items with >= min discount
-      if (p1DealsCount >= 3) {
+      // 2. Fetch Page 2+ if there are more pages available
+      if (canScanDeeper) {
         var page = 2;
         while (page <= MAX_PAGES) {
           var batchPages = [];
@@ -1743,6 +1821,13 @@
                 items.push(prod);
                 addedOnPage++;
               }
+            }
+
+            var pageDoc = new DOMParser().parseFromString(html, 'text/html');
+            var nextPageNum = batchPages[i] + 1;
+            if (!hasNextSearchPage(pageDoc, nextPageNum, parsedPage.totalCards)) {
+              stopLoop = true;
+              break;
             }
 
             if (addedOnPage === 0) {
