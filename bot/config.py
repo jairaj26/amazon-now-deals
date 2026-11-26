@@ -41,6 +41,7 @@ AMAZON_BRAND_ID = os.getenv("AMAZON_BRAND_ID", "").strip()
 # Deal Filters & Runtime Settings
 MIN_DISCOUNT = int(os.getenv("MIN_DISCOUNT", "70"))
 INFLATED_BRAND_MIN_DISCOUNT = int(os.getenv("INFLATED_BRAND_MIN_DISCOUNT", "85"))
+HIDDEN_KEYWORD_MIN_DISCOUNT = int(os.getenv("HIDDEN_KEYWORD_MIN_DISCOUNT", "96"))  # Above 95% off
 MAX_WORKERS = int(os.getenv("MAX_WORKERS", "5"))
 INTER_PAGE_DELAY = float(os.getenv("INTER_PAGE_DELAY", "0.8"))
 CACHE_FILE = os.getenv("CACHE_FILE", os.path.join("data", "posted_deals.json"))
@@ -70,9 +71,12 @@ DEFAULT_INFLATED_BRANDS = [
     "pTron",
 
     # Audio, Wearables & Tech Accessories:
+    "Amazon Basics",
     "Noise",
     "Boult Audio",
     "Boult",
+    "GOBOULT",
+    "GoBoult",
     "Mivi",
     "Zebronics",
     "Fire-Boltt",
@@ -85,6 +89,7 @@ DEFAULT_INFLATED_BRANDS = [
     "Pebble",
     "TAGG",
     "Cultsport",
+    "Cult",
     "Ant Esports",
     "Amkette",
     "Nu Republic",
@@ -92,6 +97,15 @@ DEFAULT_INFLATED_BRANDS = [
     "Ubon",
     "VingaJoy",
     "Oraimo",
+    "Dyazo",
+    "Kratos",
+    "JioMotive",
+    "Jio Motive",
+    "Tygot",
+    "wipro",
+    "Wipro Garnet",
+    "Wipro",
+    "Fybros",
 
     # Bags, Luggage, Travel & Wallets:
     "Fur Jaden",
@@ -132,6 +146,9 @@ DEFAULT_INFLATED_BRANDS = [
     "Red Tape",
     "RedTape",
     "Bacca Bucci",
+    "See Designs",
+    "Kaku Fancy Dresses",
+    "Kaku",
 
     # Artificial Jewellery & Fashion Accessories:
     "Shining Diva Fashion",
@@ -148,6 +165,7 @@ DEFAULT_INFLATED_BRANDS = [
     "Karatcart",
     "I Jewels",
     "Total Fashion",
+    "Mahi",
 
     # Home, Kitchen, Storage & Organizers:
     "Stealodeal",
@@ -169,10 +187,18 @@ DEFAULT_INFLATED_BRANDS = [
     "PESCA",
     "Pesca",
     "Party Boomers",
+    "Party Propz",
+    "Boniry",
+    "Generic",
 
-    # Fitness, Baby & Everyday Goods:
+    # Fitness, Baby, Personal Care & Miscellaneous:
     "Fitness Mantra",
     "BABYGO",
+    "Superbottoms",
+    "SuperBottoms",
+    "KareIn",
+    "Kare In",
+    "Chokola",
     "Oye Happy",
     "Strauss",
     "Creature"
@@ -196,15 +222,84 @@ def _load_inflated_brands():
 
 INFLATED_BRANDS = _load_inflated_brands()
 
-def _compile_brand_matcher(brands):
-    """Compiles a regex with word boundaries for fast case-insensitive brand detection."""
-    if not brands:
+def _compile_matcher(items):
+    """Compiles a regex with word boundaries for fast case-insensitive detection."""
+    if not items:
         return re.compile(r"(?!)")
-    sorted_brands = sorted(brands, key=len, reverse=True)
-    pattern_str = r"\b(" + "|".join(re.escape(b) for b in sorted_brands) + r")\b"
+    sorted_items = sorted(items, key=len, reverse=True)
+    pattern_str = r"\b(" + "|".join(re.escape(x) for x in sorted_items) + r")\b"
     return re.compile(pattern_str, re.IGNORECASE)
 
-INFLATED_BRANDS_REGEX = _compile_brand_matcher(INFLATED_BRANDS)
+INFLATED_BRANDS_REGEX = _compile_matcher(INFLATED_BRANDS)
+
+# Keywords that strongly indicate artificially inflated items, cheap novelty goods, or imitation items
+# Items matching these keywords must meet INFLATED_BRAND_MIN_DISCOUNT (default 85%) to be alerted.
+DEFAULT_INFLATED_KEYWORDS = [
+    "Fancy",
+    "Fake",
+    "Artificial",
+    "Imitation",
+    "Replica",
+    "Brooch",
+    "Mehendi Stencils",
+    "Mehendi Stencil",
+    "Mehndi Stencils",
+    "Mehndi Stencil",
+    "Henna Stencils",
+    "Henna Stencil",
+    "Tattoo Template",
+    "Tattoo Templates",
+    "Tattoo Stencil",
+    "Tattoo Stencils",
+    "Dandiya",
+    "Garba Stick",
+    "Garba Sticks",
+    "Plastic Storage Containers",
+    "Fridge Storage Boxes"
+]
+
+def _load_inflated_keywords():
+    """Loads configured inflated keywords, allowing override or appending via env."""
+    custom = os.getenv("INFLATED_KEYWORDS")
+    if custom is not None and custom.strip():
+        keywords = [k.strip() for k in custom.split(",") if k.strip()]
+    else:
+        keywords = list(DEFAULT_INFLATED_KEYWORDS)
+
+    extra = os.getenv("EXTRA_INFLATED_KEYWORDS", "").strip()
+    if extra:
+        for k in extra.split(","):
+            k = k.strip()
+            if k and k.lower() not in [x.lower() for x in keywords]:
+                keywords.append(k)
+    return keywords
+
+INFLATED_KEYWORDS = _load_inflated_keywords()
+INFLATED_KEYWORDS_REGEX = _compile_matcher(INFLATED_KEYWORDS)
+
+# Brands or sellers to completely blacklist (0% tolerance, never alerted regardless of discount)
+DEFAULT_BLACKLIST_BRANDS = [
+    "Victory"
+]
+
+def _load_blacklist_brands():
+    """Loads blacklisted brands that are unconditionally discarded."""
+    custom = os.getenv("BLACKLIST_BRANDS")
+    if custom is not None and custom.strip():
+        brands = [b.strip() for b in custom.split(",") if b.strip()]
+    else:
+        brands = list(DEFAULT_BLACKLIST_BRANDS)
+
+    extra = os.getenv("EXTRA_BLACKLIST_BRANDS", "").strip()
+    if extra:
+        for b in extra.split(","):
+            b = b.strip()
+            if b and b.lower() not in [x.lower() for x in brands]:
+                brands.append(b)
+    return brands
+
+BLACKLIST_BRANDS = _load_blacklist_brands()
+BLACKLIST_BRANDS_REGEX = _compile_matcher(BLACKLIST_BRANDS)
 
 # Specialized Retail Store node for Amazon Now (Tez)
 TEZ_SRS_NODE = "100147972031"
@@ -228,13 +323,14 @@ MAX_GLOBAL_PAGES = int(os.getenv("MAX_GLOBAL_PAGES", "15"))
 PRICE_BRACKETS = [
     {"label": "Under ₹50", "facet": "0-5000"},
     {"label": "₹50 - ₹100", "facet": "5000-10000"},
-    {"label": "₹100 - ₹200", "facet": "10000-20000"},
-    {"label": "₹200 - ₹500", "facet": "20000-50000"},
-    {"label": "₹500+", "facet": "50000-"}
+    # Skipped costlier tiers to focus budget on <= ₹100 deals:
+    # {"label": "₹100 - ₹200", "facet": "10000-20000"},
+    # {"label": "₹200 - ₹500", "facet": "20000-50000"},
+    # {"label": "₹500+", "facet": "50000-"},
 ]
 
-# Pages to scan per price bracket (defaults to 6, with early-exit when no further deals are found)
-MAX_PAGES_PER_BRACKET = int(os.getenv("MAX_PAGES_PER_BRACKET", "6"))
+# Pages to scan per price bracket (defaults to 15, matching the bookmarklet, with early-exit on pagination end)
+MAX_PAGES_PER_BRACKET = int(os.getenv("MAX_PAGES_PER_BRACKET", "15"))
 
 # HTTP & API Headers
 # Modern Android Mobile User-Agent allows Amazon to return the mobile list view containing

@@ -30,9 +30,16 @@ class TelegramNotifier:
         link = deal.get("url") or deal.get("link") or "https://www.amazon.in"
         link_escaped = html.escape(link, quote=True)
 
-        price_part = f"₹{fsp}"
+        def _fmt_price(val):
+            try:
+                num = float(val)
+                return str(int(num)) if num.is_integer() else f"{num:.2f}".rstrip("0").rstrip(".")
+            except (TypeError, ValueError):
+                return str(val)
+
+        price_part = f"₹{_fmt_price(fsp)}"
         if mrp and mrp > fsp:
-            price_part += f" (MRP: <strike>₹{mrp}</strike>)"
+            price_part += f" (MRP: <strike>₹{_fmt_price(mrp)}</strike>)"
 
         lines = [
             f"<b>{title}</b>",
@@ -139,6 +146,10 @@ class TelegramNotifier:
                 if resp.status_code == 200:
                     res_data = resp.json()
                     return res_data.get("ok", False)
+                elif resp.status_code in (500, 502, 503, 504) and attempt < max_retries:
+                    print(f"  [Telegram Retry] HTTP {resp.status_code}, retrying in 2s (attempt {attempt + 1}/{max_retries})...")
+                    time.sleep(2.0)
+                    continue
                 else:
                     print(f"  [Telegram Error] HTTP {resp.status_code}: {resp.text[:120]}")
                     return False

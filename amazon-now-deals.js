@@ -216,13 +216,11 @@
 
   // Amazon India Discount Refinement Node Map (rnid: 2665398031)
   var discountPillsData = [
-    { pct: 50, node: '2665401031', label: '50%' },
-    { pct: 60, node: '27060456031', label: '60%' },
-    { pct: 70, node: '27060457031', label: '70%' }
+    { pct: 50, node: '2665401031', label: '50%' }
   ];
 
-  var selectedMinDiscount = 70;
-  var selectedDiscountNode = '27060457031';
+  var selectedMinDiscount = 50;
+  var selectedDiscountNode = '2665401031';
   var TEZ_SRS_NODE = '100147972031';
 
   // Mapping of category nodes requiring merch endpoint vs category endpoint
@@ -716,19 +714,36 @@
   function hasNextSearchPage(doc, targetPage, totalCards) {
     if (!doc) return false;
 
-    // 1. Check for explicit disabled next indicator (terminal page on desktop & mobile)
+    // 1. Check for explicit disabled Next indicator (terminal page on desktop & mobile).
+    // Do NOT match generic .s-pagination-disabled spans like the "Previous" button on Page 1 or ellipsis.
     if (
       doc.querySelector(
-        '.s-pagination-next.s-pagination-disabled, span.s-pagination-item.s-pagination-disabled, li.a-disabled.a-last, li.a-last.a-disabled, [aria-disabled="true"].s-pagination-next'
+        '.s-pagination-next.s-pagination-disabled, [aria-disabled="true"].s-pagination-next, li.a-disabled.a-last, li.a-last.a-disabled'
       )
     ) {
       return false;
     }
 
+    var disabledItems = doc.querySelectorAll('span.s-pagination-item.s-pagination-disabled');
+    for (var dIdx = 0; dIdx < disabledItems.length; dIdx++) {
+      var dEl = disabledItems[dIdx];
+      if (
+        !dEl.classList.contains('s-pagination-previous') &&
+        !dEl.classList.contains('s-pagination-ellipsis') &&
+        /\bnext\b/i.test((dEl.textContent || '') + ' ' + (dEl.getAttribute('aria-label') || ''))
+      ) {
+        return false;
+      }
+    }
+
     // 2. Desktop selectors for next page button or specific target page number
     if (
       doc.querySelector(
-        '.s-pagination-next:not(.s-pagination-disabled), a[href*="page=' + targetPage + '"], a[href*="&page=' + targetPage + '&"]'
+        '.s-pagination-next:not(.s-pagination-disabled):not([aria-disabled="true"]), a[href*="page=' +
+          targetPage +
+          '&"], a[href$="page=' +
+          targetPage +
+          '"]'
       )
     ) {
       return true;
@@ -742,10 +757,10 @@
       return true;
     }
 
-    // 4. Mobile ref markers and pagination links (e.g. ref=is_pp_2, ref=sr_pg_2)
+    // 4. Mobile ref markers for targetPage specifically (avoid matching Previous page links)
     if (
       doc.querySelector(
-        'a[href*="ref=is_pp_' + targetPage + '"], a[href*="ref=sr_pg_' + targetPage + '"], a[href*="ref=is_pp_"], a[href*="ref=sr_pg_"]'
+        'a[href*="ref=is_pp_' + targetPage + '"], a[href*="ref=sr_pg_' + targetPage + '"]'
       )
     ) {
       return true;
@@ -873,6 +888,24 @@
       '.filter-label,.sort-label{font-size:12px;font-weight:600;color:#555;white-space:nowrap}',
       '.filter-wrap select,.sort-wrap select{width:100%;padding:8px 10px;border:1px solid #d0d7de;border-radius:6px;font-size:13px;background:#fff;color:#111;outline:none;cursor:pointer;font-family:inherit}',
       '.filter-wrap select:focus,.sort-wrap select:focus{border-color:#1a73e8}',
+      '.hidden-dd-wrap{position:relative;flex:0 0 auto}',
+      '.hidden-dd-btn{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 10px;border:1px solid #d8b4fe;border-radius:6px;background:#faf5ff;font-size:12.5px;font-weight:700;color:#6b21a8;cursor:pointer;user-select:none;white-space:nowrap;font-family:inherit;transition:background .15s,border-color .15s,color .15s}',
+      '.hidden-dd-btn:hover{background:#f3e8ff;border-color:#c084fc}',
+      '.hidden-dd-btn.inactive{background:#f8fafc;border-color:#d0d7de;color:#475569}',
+      '.hidden-dd-badge{font-size:11px;font-weight:700;background:#e9d5ff;color:#581c87;padding:1px 6px;border-radius:10px}',
+      '.hidden-dd-btn.inactive .hidden-dd-badge{background:#e2e8f0;color:#475569}',
+      '.hidden-dd-menu{display:none;position:absolute;top:calc(100% + 4px);right:0;min-width:250px;max-width:calc(100vw - 24px);background:#fff;border:1px solid #d8b4fe;border-radius:8px;box-shadow:0 10px 25px rgba(88,28,135,.15);z-index:50;padding:8px}',
+      '.hidden-dd-menu.open{display:block}',
+      '.hidden-dd-hdr{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 4px 6px;margin-bottom:4px;border-bottom:1px solid #f3e8ff;font-size:11px;font-weight:700;color:#6b21a8}',
+      '.hidden-dd-actions{display:flex;gap:8px}',
+      '.hidden-dd-actions button{background:none;border:none;color:#7e22ce;font-size:11px;font-weight:700;cursor:pointer;padding:0;font-family:inherit}',
+      '.hidden-dd-actions button:hover{text-decoration:underline}',
+      '.hidden-dd-list{display:flex;flex-direction:column;gap:2px;max-height:260px;overflow-y:auto}',
+      '.hidden-dd-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 6px;border-radius:5px;cursor:pointer;font-size:12.5px;color:#1e293b;user-select:none}',
+      '.hidden-dd-item:hover{background:#faf5ff}',
+      '.hidden-dd-item-left{display:flex;align-items:center;gap:7px}',
+      '.hidden-dd-item input{width:14px;height:14px;accent-color:#7e22ce;cursor:pointer;flex-shrink:0}',
+      '.hidden-dd-item-cnt{font-size:11px;color:#64748b;font-weight:600}',
       '.grid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}',
       '@media(max-width:1024px){.grid{grid-template-columns:repeat(4,1fr);gap:8px}}',
       '@media(max-width:768px){',
@@ -884,6 +917,9 @@
       '.search-wrap input{padding:8px 10px;font-size:12px}',
       '.filter-wrap,.sort-wrap{min-width:100%;justify-content:space-between}',
       '.filter-wrap select,.sort-wrap select{flex:1;padding:7px 10px;font-size:12px}',
+      '.hidden-dd-wrap{width:100%}',
+      '.hidden-dd-btn{width:100%;padding:7px 10px;font-size:12px}',
+      '.hidden-dd-menu{left:0;right:0;width:100%;min-width:0}',
       '.grid{grid-template-columns:repeat(3,1fr);gap:6px}',
       '}',
       '.card{display:flex;flex-direction:column;background:#fff;border-radius:8px;border:1px solid #e2e8f0;overflow:hidden;text-decoration:none;color:inherit;position:relative;transition:transform .15s,box-shadow .15s;cursor:pointer}',
@@ -924,76 +960,168 @@
       '<div class="filter-wrap" id="brandSelectWrap" style="display:none"><span class="filter-label">Brand:</span><select id="brandSelect"><option value="">All Brands</option></select></div>',
       '<div class="filter-wrap" id="priceSelectWrap"><span class="filter-label">Price:</span><select id="priceSelect"><option value="">All Prices</option><option value="0-50">Under ₹50</option><option value="50-100">₹50 – ₹100</option><option value="100-200">₹100 – ₹200</option><option value="200-500">₹200 – ₹500</option><option value="500+">Above ₹500</option></select></div>',
       '<div class="sort-wrap"><span class="sort-label">Sort:</span><select id="sortSelect"><option value="discount-desc" selected>Discount: High to Low</option><option value="price-asc">Price: Low to High</option><option value="price-desc">Price: High to Low</option><option value="title-asc">Title: A to Z</option></select></div>',
+      '<div class="hidden-dd-wrap" id="hiddenDdWrap">' +
+        '<button type="button" class="hidden-dd-btn" id="hiddenDdBtn" aria-expanded="false">' +
+          '<span>Hidden Items</span>' +
+          '<span style="display:flex;align-items:center;gap:4px"><span class="hidden-dd-badge" id="hiddenDdBadge">0</span><span>&#9662;</span></span>' +
+        '</button>' +
+        '<div class="hidden-dd-menu" id="hiddenDdMenu">' +
+          '<div class="hidden-dd-hdr"><span>Hide &lt;95% off</span><span class="hidden-dd-actions"><button type="button" id="hiddenAllBtn">All</button><button type="button" id="hiddenNoneBtn">None</button></span></div>' +
+          '<div class="hidden-dd-list" id="hiddenDdList"></div>' +
+        '</div>' +
+      '</div>',
       '</div>',
       '</div>',
       '<div id="grid" class="grid"></div>',
       '<div id="noResults" class="no-results" style="display:none">No matching items found</div>',
       '<script>',
       'var rawItems = ' + itemsJson + ';',
-      'function esc(s){return (s||\"\").replace(/&/g,\"&amp;\").replace(/</g,\"&lt;\").replace(/>/g,\"&gt;\").replace(/\"/g,\"&quot;\");}',
+      'var HIDDEN_MIN_SHOW_DISCOUNT = 95;',
+      'var HIDDEN_KEYWORDS = [',
+      '  { id: "string-lights", label: "String Lights", re: /\\b(string\\s+(?:fairy\\s+)?lights?|fairy\\s+lights?)\\b/i },',
+      '  { id: "rakhi", label: "Rakhi", re: /\\b(rakhi(?:s)?|rakhee(?:s)?|raakhee(?:s)?|raksha\\s*bandhan|rakshasutra|lumba)\\b/i },',
+      '  { id: "bracelet", label: "Bracelet", re: /\\b(bracelets?)\\b/i },',
+      '  { id: "pooja", label: "Pooja", re: /\\b(pooja|puja)\\b/i },',
+      '  { id: "cow-dung", label: "Cow Dung", re: /\\b(cow[- ]?dung|cowdung)\\b/i },',
+      '  { id: "shagun", label: "Shagun", re: /\\b(shagun)\\b/i },',
+      '  { id: "mehendi", label: "Mehendi", re: /\\b(mehendi|mehndi)\\b/i },',
+      '  { id: "thread", label: "Thread", re: /\\b(threads?)\\b/i },',
+      '  { id: "karwa", label: "Karwa", re: /\\b(karwa|karva)\\b/i }',
+      '];',
+      'var activeHiddenState = {};',
+      'var hiddenKwCounts = {};',
+      'HIDDEN_KEYWORDS.forEach(function(kw){ activeHiddenState[kw.id] = true; hiddenKwCounts[kw.id] = 0; });',
+      'rawItems.forEach(function(it){',
+      '  if(!it || !it.t || it.d >= HIDDEN_MIN_SHOW_DISCOUNT) return;',
+      '  HIDDEN_KEYWORDS.forEach(function(kw){ if(kw.re.test(it.t)) hiddenKwCounts[kw.id]++; });',
+      '});',
+      'function isHiddenClutterItem(it){',
+      '  if(!it || !it.t || it.d >= HIDDEN_MIN_SHOW_DISCOUNT) return false;',
+      '  for(var i=0;i<HIDDEN_KEYWORDS.length;i++){',
+      '    var kw = HIDDEN_KEYWORDS[i];',
+      '    if(activeHiddenState[kw.id] && kw.re.test(it.t)) return true;',
+      '  }',
+      '  return false;',
+      '}',
+      'var hiddenDdWrap = document.getElementById("hiddenDdWrap");',
+      'var hiddenDdBtn = document.getElementById("hiddenDdBtn");',
+      'var hiddenDdMenu = document.getElementById("hiddenDdMenu");',
+      'var hiddenDdList = document.getElementById("hiddenDdList");',
+      'var hiddenCheckboxes = {};',
+      'HIDDEN_KEYWORDS.forEach(function(kw){',
+      '  var lbl = document.createElement("label");',
+      '  lbl.className = "hidden-dd-item";',
+      '  var left = document.createElement("span");',
+      '  left.className = "hidden-dd-item-left";',
+      '  var chk = document.createElement("input");',
+      '  chk.type = "checkbox";',
+      '  chk.checked = true;',
+      '  chk.addEventListener("change", function(){ activeHiddenState[kw.id] = chk.checked; update(); });',
+      '  hiddenCheckboxes[kw.id] = chk;',
+      '  var txt = document.createElement("span");',
+      '  txt.textContent = kw.label;',
+      '  left.appendChild(chk);',
+      '  left.appendChild(txt);',
+      '  var cnt = document.createElement("span");',
+      '  cnt.className = "hidden-dd-item-cnt";',
+      '  cnt.textContent = hiddenKwCounts[kw.id];',
+      '  lbl.appendChild(left);',
+      '  lbl.appendChild(cnt);',
+      '  hiddenDdList.appendChild(lbl);',
+      '});',
+      'hiddenDdBtn.addEventListener("click", function(e){',
+      '  e.stopPropagation();',
+      '  var open = hiddenDdMenu.classList.toggle("open");',
+      '  hiddenDdBtn.setAttribute("aria-expanded", open ? "true" : "false");',
+      '});',
+      'hiddenDdMenu.addEventListener("click", function(e){ e.stopPropagation(); });',
+      'document.addEventListener("click", function(){',
+      '  if(hiddenDdMenu.classList.contains("open")){',
+      '    hiddenDdMenu.classList.remove("open");',
+      '    hiddenDdBtn.setAttribute("aria-expanded", "false");',
+      '  }',
+      '});',
+      'document.getElementById("hiddenAllBtn").addEventListener("click", function(){',
+      '  HIDDEN_KEYWORDS.forEach(function(kw){ activeHiddenState[kw.id] = true; hiddenCheckboxes[kw.id].checked = true; });',
+      '  update();',
+      '});',
+      'document.getElementById("hiddenNoneBtn").addEventListener("click", function(){',
+      '  HIDDEN_KEYWORDS.forEach(function(kw){ activeHiddenState[kw.id] = false; hiddenCheckboxes[kw.id].checked = false; });',
+      '  update();',
+      '});',
+      'function esc(s){return (s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}',
       'var brandCounts = {};',
       'rawItems.forEach(function(it){if(it.b){brandCounts[it.b]=(brandCounts[it.b]||0)+1;}});',
-      'var brands = Object.keys(brandCounts).sort(function(a,b){return a.localeCompare(b,undefined,{sensitivity:\"base\"});});',
-      'var brandWrap = document.getElementById(\"brandSelectWrap\");',
-      'var brandSel = document.getElementById(\"brandSelect\");',
+      'var brands = Object.keys(brandCounts).sort(function(a,b){return a.localeCompare(b,undefined,{sensitivity:"base"});});',
+      'var brandWrap = document.getElementById("brandSelectWrap");',
+      'var brandSel = document.getElementById("brandSelect");',
       'if(brands.length > 0){',
-      '  brandWrap.style.display = \"flex\";',
+      '  brandWrap.style.display = "flex";',
       '  brands.forEach(function(b){',
-      '    var opt = document.createElement(\"option\");',
+      '    var opt = document.createElement("option");',
       '    opt.value = b;',
-      '    opt.textContent = b + \" (\" + brandCounts[b] + \")\";',
+      '    opt.textContent = b + " (" + brandCounts[b] + ")";',
       '    brandSel.appendChild(opt);',
       '  });',
       '}',
       'function render(list){',
-      '  var g = document.getElementById(\"grid\");',
-      '  var nr = document.getElementById(\"noResults\");',
-      '  if(!list.length){ g.innerHTML=\"\"; nr.style.display=\"block\"; return; }',
-      '  nr.style.display=\"none\";',
+      '  var g = document.getElementById("grid");',
+      '  var nr = document.getElementById("noResults");',
+      '  if(!list.length){ g.innerHTML=""; nr.style.display="block"; return; }',
+      '  nr.style.display="none";',
       '  g.innerHTML = list.map(function(e){',
       '    var st = esc(e.t);',
-      '    var discBadge = e.d ? (\'<div class=\"discount-badge\"><span class=\"disc-pct\">\' + e.d + \'%</span><span class=\"disc-off\">Off</span></div>\') : \"\";',
-      '    var brandEl = e.b ? (\'<div class=\"brand-name\">\' + esc(e.b) + \'</div>\') : \"\";',
-      '    var packEl = e.pz ? (\'<div class=\"pack-size\">\' + esc(e.pz) + \'</div>\') : \"\";',
-      '    var priceEl = e.bp !== null ? (\'<span class=\"price\">₹\' + e.bp + \'</span>\') : \"\";',
-      '    var mrpEl = (e.lp && e.lp !== e.bp) ? (\'<span class=\"mrp\">₹\' + e.lp + \'</span>\') : \"\";',
-      '    return \'<a class=\"card\" href=\"https://www.amazon.in/dp/\' + esc(e.a) + \'\" target=\"_blank\" rel=\"noopener\">\' +',
-      '      \'<div class=\"img-wrap\">\' + discBadge + \'<img src=\"\' + esc(e.img) + \'\" loading=\"lazy\" onerror=\"this.remove()\"></div>\' +',
-      '      \'<div class=\"card-body\">\' + brandEl + \'<div class=\"title\" title=\"\' + st + \'\">\' + st + \'</div>\' + packEl +',
-      '      \'<div class=\"price-wrap\">\' + priceEl + mrpEl + \'</div></div></a>\';',
-      '  }).join(\"\");',
+      '    var discBadge = e.d ? (\'<div class="discount-badge"><span class="disc-pct">\' + e.d + \'%</span><span class="disc-off">Off</span></div>\') : "";',
+      '    var brandEl = e.b ? (\'<div class="brand-name">\' + esc(e.b) + \'</div>\') : "";',
+      '    var packEl = e.pz ? (\'<div class="pack-size">\' + esc(e.pz) + \'</div>\') : "";',
+      '    var priceEl = e.bp !== null ? (\'<span class="price">₹\' + e.bp + \'</span>\') : "";',
+      '    var mrpEl = (e.lp && e.lp !== e.bp) ? (\'<span class="mrp">₹\' + e.lp + \'</span>\') : "";',
+      '    return \'<a class="card" href="https://www.amazon.in/dp/\' + esc(e.a) + \'" target="_blank" rel="noopener">\' +',
+      '      \'<div class="img-wrap">\' + discBadge + \'<img src="\' + esc(e.img) + \'" loading="lazy" onerror="this.remove()"></div>\' +',
+      '      \'<div class="card-body">\' + brandEl + \'<div class="title" title="\' + st + \'">\' + st + \'</div>\' + packEl +',
+      '      \'<div class="price-wrap">\' + priceEl + mrpEl + \'</div></div></a>\';',
+      '  }).join("");',
       '}',
       'function update(){',
-      '  var q = (document.getElementById(\"searchInput\").value || \"\").trim().toLowerCase();',
-      '  var sm = document.getElementById(\"sortSelect\").value;',
+      '  var q = (document.getElementById("searchInput").value || "").trim().toLowerCase();',
+      '  var sm = document.getElementById("sortSelect").value;',
       '  var selBrand = brandSel.value;',
-      '  var selPrice = document.getElementById(\"priceSelect\").value;',
+      '  var selPrice = document.getElementById("priceSelect").value;',
+      '  var hiddenClutterCount = 0;',
       '  var list = rawItems.filter(function(it){',
       '    if(q && (!it.t || it.t.toLowerCase().indexOf(q)===-1) && (!it.b || it.b.toLowerCase().indexOf(q)===-1)) return false;',
       '    if(selBrand && it.b !== selBrand) return false;',
       '    if(selPrice){',
       '      if(it.bp === null || it.bp === undefined) return false;',
-      '      if(selPrice === \"0-50\") return it.bp <= 50;',
-      '      if(selPrice === \"50-100\") return it.bp > 50 && it.bp <= 100;',
-      '      if(selPrice === \"100-200\") return it.bp > 100 && it.bp <= 200;',
-      '      if(selPrice === \"200-500\") return it.bp > 200 && it.bp <= 500;',
-      '      if(selPrice === \"500+\") return it.bp > 500;',
+      '      if(selPrice === "0-50" && !(it.bp <= 50)) return false;',
+      '      if(selPrice === "50-100" && !(it.bp > 50 && it.bp <= 100)) return false;',
+      '      if(selPrice === "100-200" && !(it.bp > 100 && it.bp <= 200)) return false;',
+      '      if(selPrice === "200-500" && !(it.bp > 200 && it.bp <= 500)) return false;',
+      '      if(selPrice === "500+" && !(it.bp > 500)) return false;',
+      '    }',
+      '    if(isHiddenClutterItem(it)){',
+      '      hiddenClutterCount++;',
+      '      return false;',
       '    }',
       '    return true;',
       '  });',
-      '  if(sm === \"discount-desc\"){ list.sort(function(a,b){ return b.d - a.d; }); }',
-      '  else if(sm === \"price-asc\"){ list.sort(function(a,b){ return ((a.bp===null||a.bp===undefined)?1e9:a.bp) - ((b.bp===null||b.bp===undefined)?1e9:b.bp); }); }',
-      '  else if(sm === \"price-desc\"){ list.sort(function(a,b){ return ((b.bp===null||b.bp===undefined)?-1:b.bp) - ((a.bp===null||a.bp===undefined)?-1:a.bp); }); }',
-      '  else if(sm === \"title-asc\"){ list.sort(function(a,b){ return (a.t||\"\").localeCompare(b.t||\"\"); }); }',
+      '  if(sm === "discount-desc"){ list.sort(function(a,b){ return b.d - a.d; }); }',
+      '  else if(sm === "price-asc"){ list.sort(function(a,b){ return ((a.bp===null||a.bp===undefined)?1e9:a.bp) - ((b.bp===null||b.bp===undefined)?1e9:b.bp); }); }',
+      '  else if(sm === "price-desc"){ list.sort(function(a,b){ return ((b.bp===null||b.bp===undefined)?-1:b.bp) - ((a.bp===null||a.bp===undefined)?-1:a.bp); }); }',
+      '  else if(sm === "title-asc"){ list.sort(function(a,b){ return (a.t||"").localeCompare(b.t||""); }); }',
       '  render(list);',
-      '  var cb = document.getElementById(\"countBadge\");',
-      '  var isFiltered = q || selBrand || selPrice;',
-      '  cb.textContent = isFiltered ? (list.length + \" of \" + rawItems.length + \" items\") : (list.length + \" items\");',
+      '  var activeKwCount = HIDDEN_KEYWORDS.filter(function(kw){ return activeHiddenState[kw.id]; }).length;',
+      '  hiddenDdBtn.classList.toggle("inactive", activeKwCount === 0);',
+      '  var hcBadge = document.getElementById("hiddenDdBadge");',
+      '  hcBadge.textContent = hiddenClutterCount > 0 ? ("-" + hiddenClutterCount) : (activeKwCount + "/" + HIDDEN_KEYWORDS.length);',
+      '  var cb = document.getElementById("countBadge");',
+      '  var isFiltered = q || selBrand || selPrice || hiddenClutterCount > 0;',
+      '  cb.textContent = isFiltered ? (list.length + " of " + rawItems.length + " items") : (list.length + " items");',
       '}',
-      'document.getElementById(\"searchInput\").addEventListener(\"input\", update);',
-      'document.getElementById(\"sortSelect\").addEventListener(\"change\", update);',
-      'document.getElementById(\"priceSelect\").addEventListener(\"change\", update);',
-      'brandSel.addEventListener(\"change\", update);',
+      'document.getElementById("searchInput").addEventListener("input", update);',
+      'document.getElementById("sortSelect").addEventListener("change", update);',
+      'document.getElementById("priceSelect").addEventListener("change", update);',
+      'brandSel.addEventListener("change", update);',
       'update();',
       '<' + '/script></body></html>'
     ].join('\n');
@@ -1586,6 +1714,30 @@
     });
   }
 
+  async function fetchPageWithRetry(url, maxRetries) {
+    var attempts = (typeof maxRetries === 'number' ? maxRetries : 2) + 1;
+    for (var attempt = 0; attempt < attempts; attempt++) {
+      try {
+        var res = await fetch(url, { credentials: 'include' });
+        if (res.ok) {
+          return await res.text();
+        }
+        if ((res.status === 429 || res.status === 503) && attempt < attempts - 1) {
+          await sleep(1500 * (attempt + 1) + Math.floor(Math.random() * 1000));
+          continue;
+        }
+        return '';
+      } catch (e) {
+        if (attempt < attempts - 1) {
+          await sleep(1000 + Math.floor(Math.random() * 800));
+          continue;
+        }
+        return '';
+      }
+    }
+    return '';
+  }
+
   // 1. Global Store Fetch Handler (/s?i=amazontez with dynamic selected price brackets, Concurrency = 2)
   globalBtn.onclick = async function () {
     var pLabel = getSelectedPriceDisplay();
@@ -1598,13 +1750,11 @@
 
       updateLoadingProgress(targetTab, 15, 'Scanning ' + pLabel + ' (Page 1)...', 'Connecting to Amazon Now...');
       globalBtn.textContent = 'Fetching ' + pLabel + ' P.1 (' + items.length + ' deals)...';
-      var p1Html = '';
-      try {
-        var r1 = await fetch(buildGlobalSearchUrl(selectedDiscountNode, 1, facet), { credentials: 'include' });
-        if (r1.ok) p1Html = await r1.text();
-      } catch (e) {}
+      var p1Html = await fetchPageWithRetry(buildGlobalSearchUrl(selectedDiscountNode, 1, facet));
 
+      var pagesFetched = 0;
       if (p1Html) {
+        pagesFetched = 1;
         var p1Parsed = parseHtmlSearchPage(p1Html);
         var p1Added = 0;
         for (var j = 0; j < p1Parsed.items.length; j++) {
@@ -1616,17 +1766,36 @@
           }
         }
 
-        updateLoadingProgress(targetTab, 30, 'Page 1 scanned (' + items.length + ' deals found)', 'Scanning deeper pages...');
+        // Estimate total pages from Page 1 result count for smooth progress bar
+        var estTotalPages = 0;
+        var resCountMatch =
+          p1Html.match(/Show\s+([\d,]+)\s+results?/i) ||
+          p1Html.match(/of\s+(?:over\s+)?([\d,]+)\s+results/i) ||
+          p1Html.match(/([\d,]+)\s+results?\s+for/i);
+        if (resCountMatch && p1Parsed.totalCards > 0) {
+          var totalReported = parseInt(resCountMatch[1].replace(/,/g, ''), 10);
+          if (totalReported > 0) {
+            estTotalPages = Math.max(1, Math.ceil(totalReported / p1Parsed.totalCards));
+          }
+        }
+
+        updateLoadingProgress(
+          targetTab,
+          30,
+          'Page 1 scanned (' + items.length + ' deals found)',
+          estTotalPages > 1 ? ('Estimated ~' + estTotalPages + ' pages total. Scanning deeper...') : 'Scanning deeper pages...'
+        );
 
         var doc1 = new DOMParser().parseFromString(p1Html, 'text/html');
         var canPaginate = (p1Parsed.totalCards > 0) && hasNextSearchPage(doc1, 2, p1Parsed.totalCards);
 
         if (canPaginate) {
           var page = 2;
-          var MAX_PAGES = 10;
+          var MAX_PAGES = 15;
           var BATCH_SIZE = 2;
           var hasMore = true;
           var emptyStreak = (p1Added === 0) ? 1 : 0;
+          var targetMaxPage = estTotalPages > 1 ? Math.min(estTotalPages, MAX_PAGES) : MAX_PAGES;
 
           while (hasMore && page <= MAX_PAGES) {
             var batch = [];
@@ -1634,11 +1803,11 @@
               batch.push(page + b);
             }
 
-            var progressPct = Math.min(92, Math.round(30 + ((page - 1) / MAX_PAGES) * 62));
+            var progressPct = Math.min(92, Math.round(30 + ((page - 1) / targetMaxPage) * 62));
             updateLoadingProgress(
               targetTab,
               progressPct,
-              'Scanning ' + pLabel + ' (Pages ' + batch.join(', ') + ')...',
+              'Scanning ' + pLabel + ' (Pages ' + batch.join(', ') + ' of ' + targetMaxPage + ')...',
               items.length + ' qualifying deal' + (items.length === 1 ? '' : 's') + ' found so far'
             );
 
@@ -1646,9 +1815,7 @@
 
             var results = await Promise.all(
               batch.map(function (p) {
-                return fetch(buildGlobalSearchUrl(selectedDiscountNode, p, facet), { credentials: 'include' })
-                  .then(function (r) { return r.ok ? r.text() : ''; })
-                  .catch(function () { return ''; });
+                return fetchPageWithRetry(buildGlobalSearchUrl(selectedDiscountNode, p, facet));
               })
             );
 
@@ -1659,15 +1826,27 @@
               var pp = parseHtmlSearchPage(h);
               if (pp.totalCards === 0) { shouldStop = true; break; }
 
+              var newUniqueOnPage = 0;
               var added = 0;
               for (var j = 0; j < pp.items.length; j++) {
                 var prod = pp.items[j];
-                if (prod.d >= selectedMinDiscount && !seenAsins[prod.a]) {
+                if (!seenAsins[prod.a]) {
+                  newUniqueOnPage++;
                   seenAsins[prod.a] = 1;
-                  items.push(prod);
-                  added++;
+                  if (prod.d >= selectedMinDiscount) {
+                    items.push(prod);
+                    added++;
+                  }
                 }
               }
+
+              // Stop immediately if Amazon repeated a page we already scanned
+              if (pp.items.length > 0 && newUniqueOnPage === 0) {
+                shouldStop = true;
+                break;
+              }
+
+              pagesFetched++;
 
               var d = new DOMParser().parseFromString(h, 'text/html');
               var nextPageNum = batch[i] + 1;
@@ -1678,7 +1857,7 @@
 
               if (added === 0) {
                 emptyStreak++;
-                if (emptyStreak >= 2) {
+                if (emptyStreak >= 3) {
                   shouldStop = true;
                   break;
                 }
@@ -1689,14 +1868,15 @@
 
             if (shouldStop) break;
             page += batch.length;
-            await sleep(250);
+            await sleep(400 + Math.floor(Math.random() * 450));
           }
         }
       }
 
-      updateLoadingProgress(targetTab, 100, 'Finishing up...', items.length + ' deals found! Opening grid...');
+      var pageWord = pagesFetched === 1 ? 'page' : 'pages';
+      updateLoadingProgress(targetTab, 100, 'Finishing up...', items.length + ' deals across ' + pagesFetched + ' ' + pageWord + '! Opening grid...');
       await sleep(150);
-      openResultsTab('Amazon Now (' + selectedMinDiscount + '%+ Off | ' + pLabel + ')', items, targetTab);
+      openResultsTab('Amazon Now (' + selectedMinDiscount + '%+ Off | ' + pLabel + ' | ' + pagesFetched + ' ' + pageWord + ')', items, targetTab);
     } finally {
       setAllControlsDisabled(false);
       updateGlobalButtonUI();
@@ -1788,15 +1968,7 @@
 
           var results = await Promise.all(
             batchPages.map(function (p) {
-              return fetch(buildKeywordSearchUrl(kw, selectedDiscountNode, p), {
-                credentials: 'include'
-              })
-                .then(function (r) {
-                  return r.ok ? r.text() : '';
-                })
-                .catch(function () {
-                  return '';
-                });
+              return fetchPageWithRetry(buildKeywordSearchUrl(kw, selectedDiscountNode, p));
             })
           );
 
@@ -1843,7 +2015,7 @@
 
           if (stopLoop) break;
           page += batchPages.length;
-          await sleep(250);
+          await sleep(400 + Math.floor(Math.random() * 450));
         }
       }
 
@@ -1852,7 +2024,7 @@
       openResultsTab('Search: "' + kw + '" (' + selectedMinDiscount + '%+ Off)', items, targetTab);
     } finally {
       setAllControlsDisabled(false);
-      updateDiscountPillsUI();
+      updateGlobalButtonUI();
       updateSearchUI();
       updateCategoryUI();
     }

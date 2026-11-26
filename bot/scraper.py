@@ -1,4 +1,5 @@
 import html
+import random
 import re
 import time
 from bs4 import BeautifulSoup
@@ -57,7 +58,9 @@ MULTI_BRANDS = sorted([
     'zaveri pearls', 'oye happy', 'ant esports', 'the clownfish', 'dennis lingo',
     'fire-boltt', 'fire boltt', 'wings lifestyle', 'nu republic', 'red tape',
     'bacca bucci', 'atasi international', 'house of quirk', 'cutting edge',
-    'story@home', 'story at home', 'urban space', 'party boomers'
+    'story@home', 'story at home', 'urban space', 'party boomers',
+    'wipro garnet', 'kaku fancy dresses', 'party propz', 'see designs',
+    'fybros extension', 'superbottoms', 'kare in', 'jio motive'
 ], key=len, reverse=True)
 
 # Pre-compiled module-level regular expressions for category inference
@@ -109,7 +112,16 @@ RE_BABY = re.compile(r"\b(diaper|diapers|baby\s*wipes?|baby\s*lotion|baby\s*wash
 RE_TRINKET = re.compile(
     r"\b(pooja|puja|agarbatti|incense|camphor|diya|havan|dhoop|chandan|kapoor|cotton\s*wicks?|batti|"
     r"sambrani|gopuram|mangalam|holy|rakhi|rakshabandhan|rakhee|rakshasutra|lumba|raakhee|"
-    r"bracelet|bangle|finger\s*rings?|earrings?|cufflinks?|keychains?|pendant|necklace|anklet)\b",
+    r"bracelet|bangle|finger\s*rings?|earrings?|cufflinks?|keychains?|pendant|necklace|anklet|"
+    r"brooch|mehendi\s*stencils?|mehndi\s*stencils?|henna\s*stencils?|tattoo\s*(stencil|template)s?|dandiya)\b",
+    re.IGNORECASE
+)
+
+# Pre-compiled regex mirroring the bookmarklet's Hidden Items keywords (requires >95% off)
+RE_HIDDEN_KEYWORD = re.compile(
+    r"\b(string\s+(?:fairy\s+)?lights?|fairy\s+lights?|"
+    r"rakhi(?:s)?|rakhee(?:s)?|raakhee(?:s)?|raksha\s*bandhan|rakshasutra|lumba|"
+    r"bracelets?|pooja|puja|cow[- ]?dung|cowdung|shagun|mehendi|mehndi|threads?|karwa|karva)\b",
     re.IGNORECASE
 )
 
@@ -222,31 +234,133 @@ def is_pooja_item(title, category=""):
     """Backward-compatible alias for is_trinket_item."""
     return is_trinket_item(title, category)
 
-def is_inflated_brand_item(title, brand=""):
-    """
-    Checks whether a product belongs to a brand known for inflated MRPs.
-    Matches against config.INFLATED_BRANDS_REGEX across both brand and title.
-    Returns (True, matched_brand_name) or (False, None).
-    """
-    matcher = getattr(config, "INFLATED_BRANDS_REGEX", None)
+def is_hidden_keyword_item(title):
+    """Checks whether a product title matches the bookmarklet's hidden keywords list."""
+    t = (title or "").strip()
+    return bool(t and RE_HIDDEN_KEYWORD.search(t))
+
+def is_blacklisted_item(title, brand=""):
+    """Checks whether a product is from an unconditionally blacklisted brand."""
+    matcher = getattr(config, "BLACKLIST_BRANDS_REGEX", None)
     if not matcher:
         return False, None
-    text_to_check = f"{brand or ''} {title or ''}"
+    # Match against explicit/extracted brand when available to avoid false positives on title words
+    text_to_check = (brand or "").strip() or (title or "").strip()
+    if not text_to_check:
+        return False, None
     match = matcher.search(text_to_check)
     if match:
         return True, match.group(0)
     return False, None
+
+def is_inflated_item(title, brand=""):
+    """
+    Checks whether a product belongs to a brand known for inflated MRPs or contains
+    inflated keywords (e.g. 'Fancy', 'Fake', 'Artificial', 'Brooch', 'Stencil').
+    Returns (True, matched_term) or (False, None).
+    """
+    text_to_check = f"{brand or ''} {title or ''}".strip()
+    if not text_to_check:
+        return False, None
+
+    # Check brand list
+    b_matcher = getattr(config, "INFLATED_BRANDS_REGEX", None)
+    if b_matcher:
+        b_match = b_matcher.search(text_to_check)
+        if b_match:
+            return True, b_match.group(0)
+
+    # Check keyword list
+    k_matcher = getattr(config, "INFLATED_KEYWORDS_REGEX", None)
+    if k_matcher:
+        k_match = k_matcher.search(text_to_check)
+        if k_match:
+            return True, k_match.group(0)
+
+    return False, None
+
+def is_inflated_brand_item(title, brand=""):
+    """Backward-compatible alias for is_inflated_item."""
+    return is_inflated_item(title, brand)
 
 class AmazonNowScraper:
     def __init__(self, brand_id=None, cookie_str=None):
         self.brand_id = (brand_id or config.AMAZON_BRAND_ID).strip()
         self.session = requests.Session()
         self.session.headers.update(config.DEFAULT_HEADERS)
-        
+        self.captcha_blocked = False
+
         # Populate session cookies if provided
         cookies = parse_cookie_string(cookie_str or config.AMAZON_COOKIE)
         if cookies:
             self.session.cookies.update(cookies)
+
+    def _sleep_with_jitter(self, base_delay=None):
+        delay = config.INTER_PAGE_DELAY if base_delay is None else base_delay
+        if delay > 0:
+            time.sleep(delay + random.uniform(0.1, 0.45))
+
+    def _get_with_retries(self, url, label, timeout=15, max_attempts=3):
+        """Fetches URL with exponential jittered backoff on HTTP 429/503 or transient errors."""
+        resp = None
+        for attempt in range(1, max_attempts + 1):
+            try:
+                resp = self.session.get(url, timeout=timeout)
+                if resp.status_code in (429, 503):
+                    if attempt < max_attempts:
+                        backoff = 4.0 * attempt + random.uniform(0.5, 1.5)
+                        print(f"    [⏳ {label}] HTTP {resp.status_code}. Retrying in {backoff:.1f}s (attempt {attempt}/{max_attempts})...")
+                        time.sleep(backoff)
+                        continue
+                return resp
+            except Exception as e:
+                print(f"    [⚠️ {label}] Network error: {e}")
+                if attempt < max_attempts:
+                    time.sleep(2.0 * attempt + random.uniform(0.2, 0.8))
+                else:
+                    return None
+        return resp
+
+    @staticmethod
+    def _has_next_page(soup, target_page, total_cards):
+        """Checks desktop and mobile pagination indicators without matching disabled Previous/ellipsis spans."""
+        if not soup:
+            return False
+
+        if soup.select_one(
+            '.s-pagination-next.s-pagination-disabled, '
+            '[aria-disabled="true"].s-pagination-next, '
+            'li.a-disabled.a-last, li.a-last.a-disabled'
+        ):
+            return False
+
+        for el in soup.select('span.s-pagination-item.s-pagination-disabled'):
+            classes = el.get("class") or []
+            if "s-pagination-previous" in classes or "s-pagination-ellipsis" in classes:
+                continue
+            text = f"{el.get_text(' ', strip=True)} {el.get('aria-label', '')}"
+            if re.search(r"\bnext\b", text, re.IGNORECASE):
+                return False
+
+        if soup.select_one(
+            f'.s-pagination-next:not(.s-pagination-disabled):not([aria-disabled="true"]), '
+            f'a[href*="page={target_page}&"], a[href$="page={target_page}"]'
+        ):
+            return True
+
+        if soup.select_one(
+            'li.a-last:not(.a-disabled) a, .a-pagination .a-last:not(.a-disabled) a, '
+            'div[widgetid="pagination-button"] li.a-last:not(.a-disabled) a'
+        ):
+            return True
+
+        if soup.select_one(f'a[href*="ref=is_pp_{target_page}"], a[href*="ref=sr_pg_{target_page}"]'):
+            return True
+
+        if soup.select_one('a[aria-label*="Next" i]:not([aria-disabled="true"]), a.a-last:not(.a-disabled)'):
+            return True
+
+        return isinstance(total_cards, int) and total_cards >= 12
 
     def build_global_search_url(self, disc_node, page, price_facet=None, sort_mode="pct-off-with-tax"):
         rh = f"n%3A{config.TEZ_SRS_NODE}%2Cp_n_pct-off-with-tax%3A{disc_node}"
@@ -268,11 +382,11 @@ class AmazonNowScraper:
         if card.select_one('.puis-sponsored-label-text, [data-component-type="sp-sponsored-result"]'):
             return None
 
-        # Title
-        title_el = card.select_one("h2 span, h2 a span")
+        # Title (support both desktop and mobile card layouts)
+        title_el = card.select_one('h2 span, h2 a span, h2, [data-cy="title-recipe"]')
         if not title_el:
             return None
-        title = title_el.get_text(strip=True)
+        title = title_el.get_text(" ", strip=True)
         if not title:
             return None
 
@@ -280,7 +394,10 @@ class AmazonNowScraper:
         bp = None
         lp = None
 
-        offer_el = card.select_one("[data-csa-c-price-to-pay]")
+        offer_el = (
+            card.select_one("[data-csa-c-price-to-pay][data-csa-c-strike-through-price]")
+            or card.select_one("[data-csa-c-price-to-pay]")
+        )
         if offer_el:
             bp = _extract_price(offer_el.get("data-csa-c-price-to-pay"))
             lp = _extract_price(offer_el.get("data-csa-c-strike-through-price"))
@@ -320,7 +437,8 @@ class AmazonNowScraper:
         category = infer_category(title, wdg_attr)
 
         brand = clean_brand_name(extract_brand(title))
-        is_inflated, matched_inflated = is_inflated_brand_item(title, brand)
+        is_blacklisted, matched_blacklisted = is_blacklisted_item(title, brand)
+        is_inflated, matched_inflated = is_inflated_item(title, brand)
 
         return {
             "asin": asin,
@@ -334,15 +452,97 @@ class AmazonNowScraper:
             "category": category,
             "is_pooja": is_pooja_item(title, category),
             "is_trinket": is_trinket_item(title, category),
+            "is_hidden_keyword": is_hidden_keyword_item(title),
+            "is_blacklisted": is_blacklisted,
+            "matched_blacklisted": matched_blacklisted,
             "is_inflated_brand": is_inflated,
             "matched_inflated_brand": matched_inflated
         }
+
+    def _scrape_search_pages(self, disc_node, min_disc, max_pages, price_facet=None, label="Global", empty_streak_limit=3, items=None, seen_asins=None):
+        """Scans paginated /s search results with duplicate-page detection and early-exit streak control."""
+        if items is None:
+            items = []
+        if seen_asins is None:
+            seen_asins = set()
+
+        page = 1
+        empty_streak = 0
+
+        while page <= max_pages:
+            url = self.build_global_search_url(disc_node, page, price_facet=price_facet)
+            resp = self._get_with_retries(url, f"{label} P.{page}")
+            if not resp or resp.status_code != 200:
+                code = resp.status_code if resp else "NO_RESPONSE"
+                print(f"    [⚠️ {label} P.{page}] HTTP {code}. Stopping scan for {label}.")
+                break
+
+            if _check_captcha(resp.text):
+                self.captcha_blocked = True
+                print(f"    [⚠️ CAPTCHA / Bot Check] Amazon blocked request on {label} P.{page} — please refresh AMAZON_COOKIE!")
+                break
+
+            soup = BeautifulSoup(resp.text, "html.parser")
+            cards = soup.select('div[data-asin]:not([data-asin=""])[data-component-type="s-search-result"]')
+            if not cards:
+                cards = [c for c in soup.select('div[data-asin]') if c.get("data-asin", "").strip()]
+
+            if not cards:
+                print(f"    [ℹ️ {label} P.{page}] 0 product cards found. Reached end of {label}.")
+                break
+
+            seen_in_page = set()
+            new_unique_on_page = 0
+            added_on_page = 0
+
+            for card in cards:
+                asin = (card.get("data-asin") or "").strip()
+                if not asin or asin in seen_in_page:
+                    continue
+                seen_in_page.add(asin)
+
+                if asin in seen_asins:
+                    continue
+                new_unique_on_page += 1
+
+                item = self._parse_search_card(card, min_disc)
+                if item:
+                    seen_asins.add(asin)
+                    items.append(item)
+                    added_on_page += 1
+                else:
+                    # Still remember raw non-sponsored ASINs from this page to detect repeated-page clamping?
+                    # Only track global uniqueness for qualifying items so later brackets/pages aren't skipped
+                    pass
+
+            print(f"    [✓ {label} P.{page}] {added_on_page} deals found (≥{min_disc}% off) | Total so far: {len(items)}")
+
+            if seen_in_page and new_unique_on_page == 0:
+                print(f"    [ℹ️ {label} P.{page}] Page repeated earlier ASINs. Stopping {label}.")
+                break
+
+            if not self._has_next_page(soup, page + 1, len(cards)):
+                break
+
+            if added_on_page == 0:
+                empty_streak += 1
+                if empty_streak >= empty_streak_limit:
+                    print(f"    [ℹ️ {label} P.{page}] {empty_streak_limit} consecutive pages with 0 qualifying deals. Stopping {label}.")
+                    break
+            else:
+                empty_streak = 0
+
+            page += 1
+            self._sleep_with_jitter()
+
+        return items
 
     def fetch_global_deals(self, min_discount=None):
         """
         Queries Amazon Now Global Search with server-side discount refinement and price slicing:
         /s?i=amazontez&srs=100147972031&bbn=100147972031&rh=n%3A100147972031%2Cp_n_pct-off-with-tax%3A<NODE>%2Cp_36%3A<BRACKET>&s=pct-off-with-tax&dc&page=<PAGE>
         """
+        self.captcha_blocked = False
         min_disc = config.MIN_DISCOUNT if min_discount is None else min_discount
 
         # Choose the closest discount refinement node <= min_disc
@@ -360,132 +560,31 @@ class AmazonNowScraper:
                 b_label = bracket.get("label", f"Tier {b_idx}")
                 b_facet = bracket.get("facet")
                 print(f"  [🏷️ {b_label}] Scanning up to {config.MAX_PAGES_PER_BRACKET} pages (p_36:{b_facet})...")
-
-                page = 1
-                while page <= config.MAX_PAGES_PER_BRACKET:
-                    url = self.build_global_search_url(disc_node, page, price_facet=b_facet)
-                    resp = None
-                    # Retry loop with exponential backoff on HTTP 429
-                    for attempt in range(1, 4):
-                        try:
-                            resp = self.session.get(url, timeout=15)
-                            if resp.status_code == 429:
-                                backoff = 5.0 * attempt
-                                print(f"    [⏳ {b_label} P.{page}] HTTP 429 rate limit. Retrying in {backoff:.1f}s (attempt {attempt}/3)...")
-                                time.sleep(backoff)
-                                continue
-                            break
-                        except Exception as e:
-                            print(f"    [⚠️ {b_label} P.{page}] Network error: {e}")
-                            if attempt < 3:
-                                time.sleep(2.0 * attempt)
-                            else:
-                                break
-
-                    if not resp or resp.status_code != 200:
-                        code = resp.status_code if resp else "NO_RESPONSE"
-                        print(f"    [⚠️ {b_label} P.{page}] HTTP {code}. Moving to next bracket.")
-                        break
-
-                    # Check for Amazon bot/CAPTCHA block
-                    if _check_captcha(resp.text):
-                        print(f"    [⚠️ CAPTCHA / Bot Check] Amazon blocked request on {b_label} P.{page} — please refresh AMAZON_COOKIE!")
-                        break
-
-                    soup = BeautifulSoup(resp.text, "html.parser")
-                    cards = soup.select('div[data-asin]:not([data-asin=""])[data-component-type="s-search-result"]')
-                    if not cards:
-                        cards = [c for c in soup.select('div[data-asin]') if c.get("data-asin", "").strip()]
-
-                    if not cards:
-                        break
-
-                    added_on_page = 0
-                    for card in cards:
-                        asin = (card.get("data-asin") or "").strip()
-                        if not asin or asin in seen_asins:
-                            continue
-                        item = self._parse_search_card(card, min_disc)
-                        if item:
-                            seen_asins.add(asin)
-                            items.append(item)
-                            added_on_page += 1
-
-                    print(f"    [✓ {b_label} P.{page}] {added_on_page} deals found | Total so far: {len(items)}")
-
-                    if added_on_page == 0:
-                        break
-
-                    page += 1
-                    time.sleep(config.INTER_PAGE_DELAY)
+                self._scrape_search_pages(
+                    disc_node=disc_node,
+                    min_disc=min_disc,
+                    max_pages=config.MAX_PAGES_PER_BRACKET,
+                    price_facet=b_facet,
+                    label=b_label,
+                    empty_streak_limit=3,
+                    items=items,
+                    seen_asins=seen_asins,
+                )
+                if self.captcha_blocked:
+                    break
         else:
-            page = 1
-            empty_streak = 0
             max_pages = config.MAX_GLOBAL_PAGES
             print(f"[🔍 Global Search] Scanning Amazon Now for {min_disc}%+ deals (Node: {disc_node}, Max Pages: {max_pages})...")
-
-            rate_limit_retries = 0
-            while page <= max_pages:
-                url = self.build_global_search_url(disc_node, page)
-                try:
-                    resp = self.session.get(url, timeout=15)
-                    if resp.status_code == 429:
-                        rate_limit_retries += 1
-                        if rate_limit_retries > 3:
-                            print(f"  [⚠️ P.{page}] Rate limit persistent after 3 retries. Stopping global scan.")
-                            break
-                        backoff = 5.0 * rate_limit_retries
-                        print(f"  [⏳ P.{page}] HTTP 429 rate limit. Backing off {backoff:.1f}s...")
-                        time.sleep(backoff)
-                        continue
-
-                    rate_limit_retries = 0
-
-                    if resp.status_code != 200:
-                        print(f"  [⚠️ P.{page}] HTTP {resp.status_code}. Stopping global scan.")
-                        break
-
-                    # Check for Amazon bot/CAPTCHA block
-                    if _check_captcha(resp.text):
-                        print(f"  [⚠️ CAPTCHA / Bot Check] Amazon blocked request on P.{page} — please refresh AMAZON_COOKIE!")
-                        break
-
-                    soup = BeautifulSoup(resp.text, "html.parser")
-                    cards = soup.select('div[data-asin]:not([data-asin=""])[data-component-type="s-search-result"]')
-                    if not cards:
-                        cards = [c for c in soup.select('div[data-asin]') if c.get("data-asin", "").strip()]
-
-                    if not cards:
-                        print(f"  [ℹ️ P.{page}] 0 product cards found. Reached end of catalog.")
-                        break
-
-                    added_on_page = 0
-                    for card in cards:
-                        asin = (card.get("data-asin") or "").strip()
-                        if not asin or asin in seen_asins:
-                            continue
-                        item = self._parse_search_card(card, min_disc)
-                        if item:
-                            seen_asins.add(asin)
-                            items.append(item)
-                            added_on_page += 1
-
-                    print(f"  [✓ P.{page}] {added_on_page} deals found (≥{min_disc}% off) | Total so far: {len(items)}")
-
-                    if added_on_page == 0:
-                        empty_streak += 1
-                        if empty_streak >= 5:
-                            print(f"  [ℹ️ P.{page}] 5 consecutive pages with 0 qualifying deals. Stopping early.")
-                            break
-                    else:
-                        empty_streak = 0
-
-                    page += 1
-                    time.sleep(config.INTER_PAGE_DELAY)
-
-                except Exception as e:
-                    print(f"  [⚠️ P.{page}] Scrape error: {e}")
-                    break
+            self._scrape_search_pages(
+                disc_node=disc_node,
+                min_disc=min_disc,
+                max_pages=max_pages,
+                price_facet=None,
+                label="Global",
+                empty_streak_limit=5,
+                items=items,
+                seen_asins=seen_asins,
+            )
 
         print(f"[🏁 Global Search Complete] Total qualifying deals found: {len(items)}\n")
         return items
@@ -501,7 +600,6 @@ class AmazonNowScraper:
         items = []
         offset = 0
         has_more = True
-        rate_limit_count = 0
         seen_asins = set()
 
         print(f"[*] Scanning Category: {category_name} (Node: {node_id}, Endpoint: {endpoint})...")
@@ -509,36 +607,30 @@ class AmazonNowScraper:
         while has_more and offset < 30:
             url = self.build_category_url(node_id, offset, endpoint=endpoint)
             try:
-                resp = self.session.get(url, timeout=12)
-                if resp.status_code == 429:
-                    rate_limit_count += 1
-                    if rate_limit_count > 3:
-                        break
-                    time.sleep(4.0 * rate_limit_count)
-                    continue
-
-                rate_limit_count = 0
-                if resp.status_code != 200:
+                resp = self._get_with_retries(url, f"{category_name} offset={offset}", timeout=12)
+                if not resp or resp.status_code != 200:
                     break
 
-                res_json = resp.json()
-                data = res_json.get("data", {})
-                widgets = data.get("widgets", [])
+                res_json = resp.json() or {}
+                data = res_json.get("data") or {}
+                widgets = data.get("widgets") or []
                 page_prod_count = 0
 
                 for widget in widgets:
-                    prods = widget.get("data", {}).get("products", [])
+                    prods = ((widget or {}).get("data") or {}).get("products") or []
                     page_prod_count += len(prods)
                     for p in prods:
+                        if not p:
+                            continue
                         asin = p.get("asin")
                         if not asin or asin in seen_asins:
                             continue
 
                         # Savings & price extraction
-                        savings = p.get("savings", {})
+                        savings = p.get("savings") or {}
                         disc = int(savings.get("percentage", 0)) if savings.get("percentage") else 0
-                        bp = p.get("buyingPrice", {}).get("amount")
-                        lp = p.get("listPrice", {}).get("amount")
+                        bp = (p.get("buyingPrice") or {}).get("amount")
+                        lp = (p.get("listPrice") or {}).get("amount")
 
                         if not disc and lp and bp and lp > bp:
                             disc = round(((lp - bp) / lp) * 100)
@@ -546,13 +638,20 @@ class AmazonNowScraper:
                         if disc < min_disc:
                             continue
 
-                        hero_img = (p.get("heroImage", {}).get("mediumResImageUrl")
-                                    or p.get("heroImage", {}).get("lowResImageUrl")
-                                    or (p.get("productImages", [{}])[0].get("lowResImageUrl") if p.get("productImages") else ""))
+                        hero_img_obj = p.get("heroImage") or {}
+                        prod_imgs = p.get("productImages") or []
+                        first_img = prod_imgs[0] if prod_imgs and isinstance(prod_imgs[0], dict) else {}
+                        hero_img = (
+                            hero_img_obj.get("mediumResImageUrl")
+                            or hero_img_obj.get("lowResImageUrl")
+                            or first_img.get("lowResImageUrl")
+                            or ""
+                        )
 
                         title = p.get("title", "")
                         brand = clean_brand_name(p.get("brand") or p.get("brandName") or extract_brand(title))
-                        is_inflated, matched_inflated = is_inflated_brand_item(title, brand)
+                        is_blacklisted, matched_blacklisted = is_blacklisted_item(title, brand)
+                        is_inflated, matched_inflated = is_inflated_item(title, brand)
 
                         items.append({
                             "asin": asin,
@@ -566,6 +665,8 @@ class AmazonNowScraper:
                             "category": category_name,
                             "is_pooja": is_pooja_item(title, category_name),
                             "is_trinket": is_trinket_item(title, category_name),
+                            "is_blacklisted": is_blacklisted,
+                            "matched_blacklisted": matched_blacklisted,
                             "is_inflated_brand": is_inflated,
                             "matched_inflated_brand": matched_inflated
                         })
@@ -574,7 +675,7 @@ class AmazonNowScraper:
                 if page_prod_count == 0:
                     break
 
-                meta = data.get("metadata", {})
+                meta = data.get("metadata") or {}
                 has_more = meta.get("hasMoreWidgets", True)
                 next_offset = meta.get("nextOffset")
                 if next_offset is not None and next_offset > offset:
@@ -582,7 +683,7 @@ class AmazonNowScraper:
                 else:
                     offset += 1
 
-                time.sleep(config.INTER_PAGE_DELAY)
+                self._sleep_with_jitter()
 
             except Exception as e:
                 print(f"    [!] Error scraping {category_name} (offset {offset}): {e}")
