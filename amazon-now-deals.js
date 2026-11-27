@@ -216,11 +216,13 @@
 
   // Amazon India Discount Refinement Node Map (rnid: 2665398031)
   var discountPillsData = [
-    { pct: 50, node: '2665401031', label: '50%' }
+    { pct: 50, node: '2665401031', label: '50%' },
+    { pct: 60, node: '27060456031', label: '60%' },
+    { pct: 70, node: '27060457031', label: '70%' }
   ];
 
-  var selectedMinDiscount = 50;
-  var selectedDiscountNode = '2665401031';
+  var selectedMinDiscount = 70;
+  var selectedDiscountNode = '27060457031';
   var TEZ_SRS_NODE = '100147972031';
 
   // Mapping of category nodes requiring merch endpoint vs category endpoint
